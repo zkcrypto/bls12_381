@@ -1,4 +1,9 @@
 # Unreleased
+## Fixed
+- Scalar multiplication in `G1Projective` and `G2Projective` is constant time
+  again on targets without a constant-time 64-bit division, such as
+  `thumbv6m-none-eabi` and `wasm32-unknown-unknown`. The radix-3 scalar
+  recoding added in 0.9.1 divided secret-derived values by 3.
 
 # 0.9.2
 ## Changed
