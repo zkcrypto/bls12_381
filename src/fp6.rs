@@ -153,36 +153,39 @@ impl Fp6 {
     #[inline(always)]
     pub fn frobenius_map(&self) -> Self {
         let c0 = self.c0.frobenius_map();
-        let c1 = self.c1.frobenius_map();
-        let c2 = self.c2.frobenius_map();
 
-        // c1 = c1 * (u + 1)^((p - 1) / 3)
-        let c1 = c1
-            * Fp2 {
-                c0: Fp::zero(),
-                c1: Fp::from_raw_unchecked([
-                    0xcd03_c9e4_8671_f071,
-                    0x5dab_2246_1fcd_a5d2,
-                    0x5870_42af_d385_1b95,
-                    0x8eb6_0ebe_01ba_cb9e,
-                    0x03f9_7d6e_83d0_50d2,
-                    0x18f0_2065_5463_8741,
-                ]),
-            };
+        // c1 = c1^p * (u + 1)^((p - 1) / 3)
+        //
+        // The constant is purely imaginary, i.e. k1 * u, and c1^p is the
+        // conjugate of c1, so (a0 - a1 * u) * (k1 * u) = a1 * k1 + a0 * k1 * u.
+        let k1 = Fp::from_raw_unchecked([
+            0xcd03_c9e4_8671_f071,
+            0x5dab_2246_1fcd_a5d2,
+            0x5870_42af_d385_1b95,
+            0x8eb6_0ebe_01ba_cb9e,
+            0x03f9_7d6e_83d0_50d2,
+            0x18f0_2065_5463_8741,
+        ]);
+        let c1 = Fp2 {
+            c0: self.c1.c1 * k1,
+            c1: self.c1.c0 * k1,
+        };
 
-        // c2 = c2 * (u + 1)^((2p - 2) / 3)
-        let c2 = c2
-            * Fp2 {
-                c0: Fp::from_raw_unchecked([
-                    0x890d_c9e4_8675_45c3,
-                    0x2af3_2253_3285_a5d5,
-                    0x5088_0866_309b_7e2c,
-                    0xa20d_1b8c_7e88_1024,
-                    0x14e4_f04f_e2db_9068,
-                    0x14e5_6d3f_1564_853a,
-                ]),
-                c1: Fp::zero(),
-            };
+        // c2 = c2^p * (u + 1)^((2p - 2) / 3)
+        //
+        // The constant k2 lies in Fp, so (b0 - b1 * u) * k2 = b0 * k2 - b1 * k2 * u.
+        let k2 = Fp::from_raw_unchecked([
+            0x890d_c9e4_8675_45c3,
+            0x2af3_2253_3285_a5d5,
+            0x5088_0866_309b_7e2c,
+            0xa20d_1b8c_7e88_1024,
+            0x14e4_f04f_e2db_9068,
+            0x14e5_6d3f_1564_853a,
+        ]);
+        let c2 = Fp2 {
+            c0: self.c2.c0 * k2,
+            c1: -(self.c2.c1 * k2),
+        };
 
         Fp6 { c0, c1, c2 }
     }
@@ -558,6 +561,71 @@ fn test_arithmetic() {
         (a * b).invert().unwrap()
     );
     assert_eq!(a.invert().unwrap() * a, Fp6::one());
+}
+
+#[test]
+fn test_frobenius_map() {
+    use rand_core::SeedableRng;
+
+    // Reference implementation: Frobenius on each coefficient followed by a
+    // full Fp2 multiplication with the (dense) Frobenius coefficients.
+    fn frobenius_map_reference(a: &Fp6) -> Fp6 {
+        let gamma1 = Fp2 {
+            c0: Fp::zero(),
+            c1: Fp::from_raw_unchecked([
+                0xcd03_c9e4_8671_f071,
+                0x5dab_2246_1fcd_a5d2,
+                0x5870_42af_d385_1b95,
+                0x8eb6_0ebe_01ba_cb9e,
+                0x03f9_7d6e_83d0_50d2,
+                0x18f0_2065_5463_8741,
+            ]),
+        };
+        let gamma2 = Fp2 {
+            c0: Fp::from_raw_unchecked([
+                0x890d_c9e4_8675_45c3,
+                0x2af3_2253_3285_a5d5,
+                0x5088_0866_309b_7e2c,
+                0xa20d_1b8c_7e88_1024,
+                0x14e4_f04f_e2db_9068,
+                0x14e5_6d3f_1564_853a,
+            ]),
+            c1: Fp::zero(),
+        };
+        Fp6 {
+            c0: a.c0.frobenius_map(),
+            c1: a.c1.frobenius_map() * gamma1,
+            c2: a.c2.frobenius_map() * gamma2,
+        }
+    }
+
+    assert_eq!(Fp6::zero().frobenius_map(), Fp6::zero());
+    assert_eq!(Fp6::one().frobenius_map(), Fp6::one());
+
+    let mut rng = rand_xorshift::XorShiftRng::from_seed([
+        0x59, 0x62, 0xbe, 0x5d, 0x76, 0x3d, 0x31, 0x8d, 0x17, 0xdb, 0x37, 0x32, 0x54, 0x06, 0xbc,
+        0xe5,
+    ]);
+    for _ in 0..64 {
+        let a = Fp6::try_random(&mut rng).unwrap();
+        let b = Fp6::try_random(&mut rng).unwrap();
+
+        assert_eq!(a.frobenius_map(), frobenius_map_reference(&a));
+        // The Frobenius map is a ring homomorphism of order 6 on Fp6.
+        assert_eq!(
+            (a * b).frobenius_map(),
+            a.frobenius_map() * b.frobenius_map()
+        );
+        assert_eq!(
+            (a + b).frobenius_map(),
+            a.frobenius_map() + b.frobenius_map()
+        );
+        let mut c = a;
+        for _ in 0..6 {
+            c = c.frobenius_map();
+        }
+        assert_eq!(c, a);
+    }
 }
 
 #[cfg(feature = "zeroize")]
