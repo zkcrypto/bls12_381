@@ -75,6 +75,112 @@ fn g2_compressed_valid_test_vectors() {
     );
 }
 
+// Even the unchecked decoders must enforce the wire format. Test each Fp
+// component independently, including the second component of Fp2 coordinates.
+fn check_encoding<const N: usize>(infinity: [u8; N], accepts: impl Fn(&[u8; N]) -> bool) {
+    const P: [u8; 48] = hex_literal::hex!(
+        "1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf
+         6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab"
+    );
+
+    assert!(accepts(&infinity));
+    for offset in (0..N).step_by(48) {
+        let mut nonzero = infinity;
+        nonzero[offset + 47] = 1;
+        assert!(!accepts(&nonzero), "nonzero infinity component at {offset}");
+
+        // Reducing p to zero would turn this into a valid infinity encoding.
+        let mut noncanonical = infinity;
+        noncanonical[offset..offset + 48].copy_from_slice(&P);
+        noncanonical[0] |= infinity[0];
+        assert!(
+            !accepts(&noncanonical),
+            "noncanonical field element at {offset}"
+        );
+    }
+
+    for flag in [0x80, 0x20] {
+        let mut invalid = infinity;
+        invalid[0] ^= flag;
+        assert!(
+            !accepts(&invalid),
+            "invalid infinity flags {:#x}",
+            invalid[0]
+        );
+    }
+}
+
+macro_rules! negative_vectors {
+    ($affine:ident, $size:literal, $torsion_x:literal) => {{
+        let identity = $affine::identity();
+        check_encoding(identity.to_compressed(), |b| {
+            bool::from($affine::from_compressed_unchecked(b).is_some())
+        });
+        check_encoding(identity.to_uncompressed(), |b| {
+            bool::from($affine::from_uncompressed_unchecked(b).is_some())
+        });
+
+        // A valid finite point cannot carry the infinity bit. Uncompressed
+        // encodings must also leave the sort and compression bits clear.
+        let generator = $affine::generator();
+        for flag in [0x20, 0x40, 0x80] {
+            let mut bytes = generator.to_uncompressed();
+            bytes[0] |= flag;
+            assert!(bool::from(
+                $affine::from_uncompressed_unchecked(&bytes).is_none()
+            ));
+        }
+        for flag in [0x40, 0x80] {
+            let mut bytes = generator.to_compressed();
+            bytes[0] ^= flag;
+            assert!(bool::from(
+                $affine::from_compressed_unchecked(&bytes).is_none()
+            ));
+        }
+
+        // (0, 0) is off the curve. For x = 1 neither curve has a y-coordinate.
+        let origin = [0; 2 * $size];
+        assert!(bool::from(
+            $affine::from_uncompressed_unchecked(&origin).is_some()
+        ));
+        assert!(bool::from($affine::from_uncompressed(&origin).is_none()));
+        for flags in [0x80, 0xa0] {
+            let mut bytes = [0; $size];
+            bytes[0] = flags;
+            bytes[$size - 1] = 1;
+            assert!(bool::from(
+                $affine::from_compressed_unchecked(&bytes).is_none()
+            ));
+
+            // Both roots exist here, but neither belongs to the prime-order subgroup.
+            bytes[$size - 1] = $torsion_x;
+            let point = $affine::from_compressed_unchecked(&bytes).unwrap();
+            assert!(bool::from(point.is_on_curve()));
+            assert!(!bool::from(point.is_torsion_free()));
+            assert_eq!(point.to_compressed(), bytes);
+            assert!(bool::from($affine::from_compressed(&bytes).is_none()));
+            let uncompressed = point.to_uncompressed();
+            assert_eq!(
+                $affine::from_uncompressed_unchecked(&uncompressed).unwrap(),
+                point
+            );
+            assert!(bool::from(
+                $affine::from_uncompressed(&uncompressed).is_none()
+            ));
+        }
+    }};
+}
+
+#[test]
+fn g1_negative_test_vectors() {
+    negative_vectors!(G1Affine, 48, 0);
+}
+
+#[test]
+fn g2_negative_test_vectors() {
+    negative_vectors!(G2Affine, 96, 2);
+}
+
 #[test]
 #[cfg(all(feature = "alloc", feature = "pairing"))]
 fn test_pairing_result_against_relic() {
