@@ -4,9 +4,25 @@
 //! curve construction.
 //!
 //! * **This implementation has not been reviewed or audited. Use at your own risk.**
-//! * This implementation targets Rust `1.36` or later.
+//! * This implementation targets Rust `1.85` or later.
 //! * This implementation does not require the Rust standard library.
 //! * All operations are constant time unless explicitly noted.
+//!
+//! ## Cargo features
+//!
+//! Enabled by default:
+//!
+//! - `bits`: bit access for scalars through the `ff` crate.
+//! - `groups`: group arithmetic in G1 and G2.
+//! - `pairings`: pairing operations and the target group GT. Implies `groups`.
+//! - `alloc`: allocator-backed APIs, including optimized pairings with `pairings`.
+//! - `sqrt-table`: enable the lookup table for scalar square roots. Implies `alloc`.
+//!
+//! Opt-in:
+//!
+//! - `zeroize`: implement `zeroize::DefaultIsZeroes` for supported types.
+//! - `nightly`: enable `subtle/nightly`. Requires a nightly Rust compiler.
+//! - `experimental`: hash-to-curve APIs, which can change without notice. Implies `groups`.
 
 #![no_std]
 #![cfg_attr(docsrs, feature(doc_cfg))]
