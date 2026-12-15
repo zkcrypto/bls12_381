@@ -1,11 +1,5 @@
 // Scalar recoding for group multiplication.
 
-/// Recodes the low 255 bits of a little-endian scalar into 161 little-endian
-/// ternary digits.
-///
-/// An additional zero digit is appended so that the number of digits is divisible by 3.
-///
-/// The high bit is ignored, as in the existing group multiply implementations.
 /// Returns `n / 3` without a division instruction.
 ///
 /// `n / 3` would be compiled to a library call or a hardware divide on some
@@ -21,6 +15,12 @@ fn div3(n: u64) -> u64 {
     ((u128::from(n) * 0xAAAA_AAAA_AAAA_AAAB) >> 65) as u64
 }
 
+/// Recodes the low 255 bits of a little-endian scalar into 161 little-endian
+/// ternary digits.
+///
+/// An additional zero digit is appended so that the number of digits is divisible by 3.
+///
+/// The high bit is ignored, as in the existing group multiply implementations.
 pub(crate) fn to_radix_3(by: &[u8; 32]) -> [u8; 162] {
     let mut limbs = [0u32; 8];
     for i in 0..8 {
